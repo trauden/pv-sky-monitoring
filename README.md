@@ -14,7 +14,7 @@ In the Apps Script project, open **Project Settings → Script Properties** and 
 
 | Property | Value |
 |---|---|
-| `PV_SHEET_ID` | Spreadsheet ID containing ESP8266/PV data |
+| `PV_SHEET_ID` | Spreadsheet ID containing PV data |
 | `PV_SHEET_TAB` | Exact worksheet tab name containing PV data |
 | `SKY_SHEET_ID` | Spreadsheet ID containing SkyImage records |
 | `SKY_SHEET_TAB` | Exact worksheet tab name containing SkyImage records |
@@ -22,7 +22,7 @@ In the Apps Script project, open **Project Settings → Script Properties** and 
 The spreadsheet ID is the string between `/d/` and `/edit` in the Google Sheets URL.
 
 ### Expected PV headers
-`GSHEET DATE+TIME`, `ESP8266sent DATE+TIME`, `Temperature`, `Humidity`, `Lux`, `PV POWER`, `MIN POWER`, `MAX POWER`, `VAR POWER`, `STAN_ERR POWER`.
+`GSHEET DATE+TIME`, `Local DATE+TIME`, `Temperature`, `Humidity`, `Lux`, `PV POWER`, `MIN POWER`, `MAX POWER`, `VAR POWER`, `STAN_ERR POWER`.
 
 ### Expected SkyImage headers
 `Date time`, `Image's name`, `Image's info`, `Image's link`, `Azimuth (deg)`, `Roll angle (deg)`, `Pitch angle (deg)`, `Yaw angle (deg)`, `Battery level (%)`, `Phone temperature (°C)`.
@@ -30,7 +30,7 @@ The spreadsheet ID is the string between `/d/` and `/edit` in the Google Sheets 
 Header matching is case-insensitive only for locating timestamp fields? Other display fields are looked up by exact spelling. Keep header spelling consistent with the table.
 
 ## Date parsing assumptions
-- PV `ESP8266sent DATE+TIME`: ISO-like `YYYY-MM-DD HH:mm:ss`.
+- PV `Local sent DATE+TIME`: ISO-like `YYYY-MM-DD HH:mm:ss`.
 - PV `GSHEET DATE+TIME`: `MM/DD/YYYY H:mm:ss` text (e.g. `11/26/2026`), or a native Sheets date/time cell.
 - SkyImage `Date time`: `DD/MM/YYYY HH:mm:ss` text (e.g. `26/11/2026`), or a native Sheets date/time cell.
 - Script project timezone should match the spreadsheet timezone. The browser displays date/time in the visitor's local timezone.
