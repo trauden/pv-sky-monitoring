@@ -2,7 +2,7 @@
 const CONFIG = {
   apiUrl: "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE",
   refreshMs: 10000,
-  latestLimit: 300
+  liveBufferLimit: 300
 };
 const PV = {
   received:"GSHEET DATE+TIME", time:"ESP8266sent DATE+TIME", temp:"Temperature",
@@ -40,8 +40,11 @@ async function api(params){
 async function loadLatest(){
   if(busy)return;busy=true;
   try{
-    const d=await api({action:"latest",limit:CONFIG.latestLimit});if(d.error)throw Error(d.error);
-    pvRecords=d.pvRecords||[];skyRecords=d.skyRecords||[];
+    const d=await api({action:"latest"});if(d.error)throw Error(d.error);
+    // The API returns only one latest appended row per sheet. Keep a small
+    // browser-side rolling buffer so live charts still show recent history.
+    appendLiveRecord(pvRecords,d.pvRecords&&d.pvRecords[0],"pv");
+    appendLiveRecord(skyRecords,d.skyRecords&&d.skyRecords[0],"sky");
     if(pvRecords[0])renderPV(pvRecords[0]);
     if(skyRecords[0])renderSky(skyRecords[0]);
     if(pvRecords.length)renderPVCharts(pvRecords);
@@ -51,6 +54,20 @@ async function loadLatest(){
   }catch(e){status("offline","Connection error");toast(e.message);console.error(e);}
   finally{busy=false;}
 }
+
+function appendLiveRecord(buffer,record,kind){
+  if(!record)return;
+  const key=kind+":"+(record.sourceRow||record.measurementTimeISO||record[ kind==="pv" ? PV.time : SKY.time ]||"");
+  if(buffer.length){
+    const newest=buffer[0];
+    const newestKey=kind+":"+(newest.sourceRow||newest.measurementTimeISO||newest[ kind==="pv" ? PV.time : SKY.time ]||"");
+    if(key===newestKey)return;
+  }
+  buffer.unshift(record);
+  const max=kind==="pv"?CONFIG.liveBufferLimit:100;
+  if(buffer.length>max)buffer.length=max;
+}
+
 function renderPV(r){
   $("pvPower").innerHTML=fmt(num(r,PV.power))+" <small>W</small>";
   $("temperature").innerHTML=fmt(num(r,PV.temp))+" <small>°C</small>";
