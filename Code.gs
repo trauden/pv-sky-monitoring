@@ -1,13 +1,18 @@
 /**
- * Combined PV + Sky Camera Monitoring API
+ * Combined PV + SkyImage Monitoring API
  *
- * Configure Script Properties:
- *   PV_SHEET_ID       = spreadsheet ID containing ESP8266/PV data
- *   PV_SHEET_TAB      = worksheet tab name for PV data
- *   SKY_SHEET_ID      = spreadsheet ID containing SkyImage data
- *   SKY_SHEET_TAB     = worksheet tab name for SkyImage data
+ * Script Properties (Project Settings > Script Properties):
+ *   PV_SHEET_ID   = Google Spreadsheet ID for PV/ESP8266 data
+ *   PV_SHEET_TAB  = exact PV worksheet tab name
+ *   SKY_SHEET_ID  = Google Spreadsheet ID for SkyImage data
+ *   SKY_SHEET_TAB = exact SkyImage worksheet tab name
  *
- * Deploy as Web app, execute as Me. Public access makes returned data public.
+ * API:
+ *   ?action=latest                 Reads ONLY the latest appended row from each sheet.
+ *   ?action=history&start=...      Reads PV history for the requested date range.
+ *   ?action=skyHistory&start=...   Reads SkyImage history for the requested date range.
+ *
+ * Deploy as a Web App, Execute as: Me. Anyone access makes returned data public.
  */
 
 const API_MAX_LIMIT = 5000;
@@ -17,49 +22,116 @@ function doGet(e) {
   try {
     const action = String(params.action || 'latest').toLowerCase();
     let result;
-    if (action === 'latest') result = getLatestCombined_(params);
-    else if (action === 'history') result = getHistory_(params, 'pv');
-    else if (action === 'skyhistory') result = getHistory_(params, 'sky');
-    else result = { error: 'Unsupported action. Use latest, history, or skyHistory.' };
+
+    if (action === 'latest') {
+      result = getLatestCombined_();
+    } else if (action === 'history') {
+      result = getHistory_(params, 'pv');
+    } else if (action === 'skyhistory') {
+      result = getHistory_(params, 'sky');
+    } else {
+      result = { ok: false, error: 'Unsupported action. Use latest, history, or skyHistory.' };
+    }
+
     return output_(result, params.callback);
   } catch (err) {
-    return output_({ error: String(err && err.message ? err.message : err) }, params.callback);
+    return output_({ ok: false, error: String(err && err.message ? err.message : err) }, params.callback);
   }
 }
 
+/** Return the configured worksheet. */
 function getConfig_(kind) {
-  const p = PropertiesService.getScriptProperties();
+  const props = PropertiesService.getScriptProperties();
   const prefix = kind === 'sky' ? 'SKY' : 'PV';
-  const id = p.getProperty(prefix + '_SHEET_ID');
-  const tab = p.getProperty(prefix + '_SHEET_TAB') || (kind === 'sky' ? 'SkyImages_info' : 'Sheet1');
+  const id = props.getProperty(prefix + '_SHEET_ID');
+  const tab = props.getProperty(prefix + '_SHEET_TAB') || (kind === 'sky' ? 'SkyImages_info' : 'Sheet1');
+
   if (!id) throw new Error('Missing ' + prefix + '_SHEET_ID in Apps Script Script Properties.');
+
   const ss = SpreadsheetApp.openById(id);
   const sheet = ss.getSheetByName(tab);
-  if (!sheet) throw new Error(prefix + ' sheet tab not found: ' + tab);
+  if (!sheet) throw new Error(prefix + ' worksheet tab not found: ' + tab);
   return sheet;
 }
 
+/**
+ * Efficient live endpoint: reads the header row and exactly one data row
+ * (the last appended row) from the requested sheet.
+ */
+function getLatestRow_(kind) {
+  const sheet = getConfig_(kind);
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+
+  if (lastRow < 2 || lastCol < 1) {
+    return { headers: [], records: [] };
+  }
+
+  // One header row plus only the latest data row; never calls getDataRange().
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0]
+    .map(h => String(h).trim());
+  const row = sheet.getRange(lastRow, 1, 1, lastCol).getValues()[0];
+
+  // If the apparent last row is blank, return no record rather than old data.
+  if (!row.some(v => v !== '' && v !== null)) {
+    return { headers: headers, records: [] };
+  }
+
+  const obj = {};
+  headers.forEach((header, i) => {
+    if (!header) return;
+    const value = row[i];
+    obj[header] = value instanceof Date ? value.toISOString() : value;
+  });
+
+  const timeHeader = kind === 'sky' ? 'Date time' : 'ESP8266sent DATE+TIME';
+  const receivedHeader = kind === 'pv' ? 'GSHEET DATE+TIME' : null;
+  const timeIndex = headers.indexOf(timeHeader);
+  const time = timeIndex >= 0 ? parseDateForSheet_(row[timeIndex], kind) : null;
+
+  let received = null;
+  if (receivedHeader) {
+    const receivedIndex = headers.indexOf(receivedHeader);
+    if (receivedIndex >= 0) received = parseDateForSheet_(row[receivedIndex], 'pvReceived');
+  }
+
+  obj._timeMs = time ? time.getTime() : null;
+  obj._timeISO = time ? time.toISOString() : null;
+  obj._receivedISO = received ? received.toISOString() : null;
+  obj._row = lastRow;
+
+  return { headers: headers, records: [obj] };
+}
+
+/** Full data reader reserved for explicit historical queries and diagnostics. */
 function getHeadersAndRecords_(kind) {
   const sheet = getConfig_(kind);
-  const values = sheet.getDataRange().getValues();
-  if (!values.length) return { headers: [], records: [] };
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 1 || lastCol < 1) return { headers: [], records: [] };
+
+  const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
   const headers = values[0].map(h => String(h).trim());
   const records = [];
 
   for (let r = 1; r < values.length; r++) {
     const row = values[r];
     if (!row.some(v => v !== '' && v !== null)) continue;
+
     const obj = {};
     headers.forEach((h, i) => {
-      const v = row[i];
-      obj[h] = v instanceof Date ? v.toISOString() : v;
+      if (!h) return;
+      const value = row[i];
+      obj[h] = value instanceof Date ? value.toISOString() : value;
     });
 
     const timeHeader = kind === 'sky' ? 'Date time' : 'ESP8266sent DATE+TIME';
     const receivedHeader = kind === 'sky' ? null : 'GSHEET DATE+TIME';
-    const time = parseDateForSheet_(row[headers.indexOf(timeHeader)], kind);
-    const received = receivedHeader && headers.indexOf(receivedHeader) >= 0
-      ? parseDateForSheet_(row[headers.indexOf(receivedHeader)], 'pvReceived')
+    const timeIndex = headers.indexOf(timeHeader);
+    const time = timeIndex >= 0 ? parseDateForSheet_(row[timeIndex], kind) : null;
+    const receivedIndex = receivedHeader ? headers.indexOf(receivedHeader) : -1;
+    const received = receivedIndex >= 0
+      ? parseDateForSheet_(row[receivedIndex], 'pvReceived')
       : null;
 
     obj._timeMs = time ? time.getTime() : null;
@@ -68,93 +140,99 @@ function getHeadersAndRecords_(kind) {
     obj._row = r + 1;
     records.push(obj);
   }
-  return { headers, records };
+
+  return { headers: headers, records: records };
 }
 
 /**
- * PV sample's GSHEET DATE+TIME uses M/D/YYYY.
- * PV ESP8266 timestamp uses ISO YYYY-MM-DD HH:mm:ss.
- * SkyImage Date time uses D/M/YYYY HH:mm:ss (e.g. 26/11/2026).
+ * Date parsing rules based on the supplied sheet formats:
+ * PV device: YYYY-MM-DD HH:mm:ss
+ * PV received: MM/DD/YYYY HH:mm:ss
+ * SkyImage: DD/MM/YYYY HH:mm:ss
  */
 function parseDateForSheet_(value, kind) {
   if (value instanceof Date && !isNaN(value.getTime())) return value;
   if (value === '' || value === null || value === undefined) return null;
+
   const s = String(value).trim();
-  let m, d;
+  let m;
+  let d;
 
   if (kind === 'sky') {
     m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
     if (m) {
-      // SkyImage sample is DD/MM/YYYY.
       d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]),
-                   Number(m[4]), Number(m[5]), Number(m[6] || 0));
+        Number(m[4]), Number(m[5]), Number(m[6] || 0));
       return isNaN(d.getTime()) ? null : d;
     }
   } else if (kind === 'pvReceived') {
     m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
     if (m) {
-      // Example PV received time: 11/26/2026 = MM/DD/YYYY.
       d = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]),
-                   Number(m[4]), Number(m[5]), Number(m[6] || 0));
+        Number(m[4]), Number(m[5]), Number(m[6] || 0));
       return isNaN(d.getTime()) ? null : d;
     }
   } else {
     m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
     if (m) {
       d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]),
-                   Number(m[4]), Number(m[5]), Number(m[6] || 0));
+        Number(m[4]), Number(m[5]), Number(m[6] || 0));
       return isNaN(d.getTime()) ? null : d;
     }
-    // Also accept M/D/YYYY for the PV device timestamp if it appears as text.
+    // Also accept M/D/YYYY if the PV device timestamp is stored as text in that form.
     m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
     if (m) {
       d = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]),
-                   Number(m[4]), Number(m[5]), Number(m[6] || 0));
+        Number(m[4]), Number(m[5]), Number(m[6] || 0));
       return isNaN(d.getTime()) ? null : d;
     }
   }
+
   d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
 }
 
-function getLatestCombined_(params) {
-  const limit = clampInt_(params.limit, 300, 1, API_MAX_LIMIT);
-  const pv = getHeadersAndRecords_('pv');
-  const sky = getHeadersAndRecords_('sky');
-  pv.records.sort((a, b) => (b._timeMs || 0) - (a._timeMs || 0));
-  sky.records.sort((a, b) => (b._timeMs || 0) - (a._timeMs || 0));
+/** Live response: one latest appended row from each sheet only. */
+function getLatestCombined_() {
+  const pv = getLatestRow_('pv');
+  const sky = getLatestRow_('sky');
+
   return {
     ok: true,
     action: 'latest',
     pvHeaders: pv.headers,
     skyHeaders: sky.headers,
-    pvRecords: pv.records.slice(0, limit).map(cleanRecord_),
-    skyRecords: sky.records.slice(0, Math.min(limit, 100)).map(cleanRecord_),
+    pvRecords: pv.records.map(cleanRecord_),
+    skyRecords: sky.records.map(cleanRecord_),
     serverTime: new Date().toISOString()
   };
 }
 
+/** Historical endpoint; called only when a user applies the date filter. */
 function getHistory_(params, kind) {
   const start = params.start ? new Date(params.start) : null;
   const end = params.end ? new Date(params.end) : null;
   if (params.start && isNaN(start.getTime())) throw new Error('Invalid start date. Use ISO 8601.');
   if (params.end && isNaN(end.getTime())) throw new Error('Invalid end date. Use ISO 8601.');
+
   const limit = clampInt_(params.limit, 1000, 1, API_MAX_LIMIT);
   const data = getHeadersAndRecords_(kind);
-  let records = data.records.filter(r => {
-    if (r._timeMs === null) return false;
-    if (start && r._timeMs < start.getTime()) return false;
-    if (end && r._timeMs > end.getTime()) return false;
+  let records = data.records.filter(record => {
+    if (record._timeMs === null) return false;
+    if (start && record._timeMs < start.getTime()) return false;
+    if (end && record._timeMs > end.getTime()) return false;
     return true;
   });
+
   records.sort((a, b) => (a._timeMs || 0) - (b._timeMs || 0));
   const totalMatching = records.length;
   if (records.length > limit) records = records.slice(records.length - limit);
+
   return {
     ok: true,
     action: kind === 'sky' ? 'skyHistory' : 'history',
     count: records.length,
-    totalMatching,
+    totalMatching: totalMatching,
     truncated: totalMatching > records.length,
     headers: data.headers,
     records: records.map(cleanRecord_),
@@ -164,7 +242,9 @@ function getHistory_(params, kind) {
 
 function cleanRecord_(record) {
   const out = {};
-  Object.keys(record).forEach(k => { if (k.charAt(0) !== '_') out[k] = record[k]; });
+  Object.keys(record).forEach(key => {
+    if (key.charAt(0) !== '_') out[key] = record[key];
+  });
   out.measurementTimeISO = record._timeISO;
   out.receivedTimeISO = record._receivedISO;
   out.sourceRow = record._row;
@@ -189,9 +269,17 @@ function output_(data, callback) {
   return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
 
+/** Lightweight diagnostic: reads headers and latest row only. */
 function testReadBothSheets() {
-  const pv = getHeadersAndRecords_('pv');
-  const sky = getHeadersAndRecords_('sky');
-  Logger.log('PV headers: ' + JSON.stringify(pv.headers) + '; rows=' + pv.records.length);
-  Logger.log('Sky headers: ' + JSON.stringify(sky.headers) + '; rows=' + sky.records.length);
+  const pv = getLatestRow_('pv');
+  const sky = getLatestRow_('sky');
+  const pvSheet = getConfig_('pv');
+  const skySheet = getConfig_('sky');
+
+  Logger.log('PV headers: ' + JSON.stringify(pv.headers));
+  Logger.log('PV latest source row: ' + (pv.records[0] ? pv.records[0]._row : 'No data') +
+    '; total sheet rows (including header): ' + pvSheet.getLastRow());
+  Logger.log('Sky headers: ' + JSON.stringify(sky.headers));
+  Logger.log('Sky latest source row: ' + (sky.records[0] ? sky.records[0]._row : 'No data') +
+    '; total sheet rows (including header): ' + skySheet.getLastRow());
 }
