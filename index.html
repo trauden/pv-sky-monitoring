@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1730">
+  <meta name="description" content="PV and sky camera monitoring dashboard">
+  <title>PV & Sky Monitoring</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">PV</div><div><h1>PV & Sky Monitoring</h1><p>ESP8266 solar station · SkyImage camera · Google Sheets</p></div></div>
+  <div class="connection"><span id="statusDot" class="status-dot"></span><span id="connectionText">Connecting…</span></div>
+</header>
+<main class="page">
+  <section class="toolbar panel">
+    <div><div class="eyebrow">LIVE MONITORING</div><h2>Station overview</h2><p class="muted">PV measurement: <strong id="latestMeasurement">—</strong></p></div>
+    <div class="toolbar-actions"><label class="toggle"><input id="autoRefresh" type="checkbox" checked> Auto refresh</label><button id="refreshBtn" class="button button-primary">↻ Refresh now</button></div>
+  </section>
+
+  <section class="section-title"><div><div class="eyebrow">SOLAR ENVIRONMENT</div><h2>PV sensor measurements</h2></div><span class="source-tag">Source 1 · ESP8266 sheet</span></section>
+  <section class="metrics-grid">
+    <article class="metric-card metric-power"><div class="metric-label"><span class="metric-icon">ϟ</span> PV POWER</div><div class="metric-value" id="pvPower">— <small>W</small></div><div class="metric-foot">Latest measured output</div></article>
+    <article class="metric-card"><div class="metric-label"><span class="metric-icon">♨</span> TEMPERATURE</div><div class="metric-value" id="temperature">— <small>°C</small></div><div class="metric-foot">Ambient temperature</div></article>
+    <article class="metric-card"><div class="metric-label"><span class="metric-icon">◉</span> HUMIDITY</div><div class="metric-value" id="humidity">— <small>%</small></div><div class="metric-foot">Relative humidity</div></article>
+    <article class="metric-card"><div class="metric-label"><span class="metric-icon">☼</span> ILLUMINANCE</div><div class="metric-value" id="lux">— <small>lux</small></div><div class="metric-foot">Light sensor reading</div></article>
+  </section>
+  <section class="grid-two">
+    <article class="panel chart-panel"><div class="panel-heading"><div><div class="eyebrow">POWER OUTPUT</div><h3>PV power over time</h3></div><span class="unit-tag">W</span></div><div class="chart-wrap"><canvas id="powerChart"></canvas></div></article>
+    <article class="panel chart-panel"><div class="panel-heading"><div><div class="eyebrow">ENVIRONMENT</div><h3>Temperature & humidity</h3></div><span class="unit-tag">°C / %</span></div><div class="chart-wrap"><canvas id="environmentChart"></canvas></div></article>
+  </section>
+  <section class="panel">
+    <div class="panel-heading"><div><div class="eyebrow">POWER QUALITY</div><h3>Power range and variability</h3></div><span class="muted small">Latest record</span></div>
+    <div class="quality-grid">
+      <div class="quality-item"><span>Minimum power</span><strong id="minPower">— W</strong></div><div class="quality-item"><span>Maximum power</span><strong id="maxPower">— W</strong></div>
+      <div class="quality-item"><span>Power variance</span><strong id="varPower">— W²</strong></div><div class="quality-item"><span>Standard error</span><strong id="stanErr">— W</strong></div>
+      <div class="quality-item"><span>ESP8266 timestamp</span><strong id="deviceTime">—</strong></div><div class="quality-item"><span>Sheet received timestamp</span><strong id="receivedTime">—</strong></div>
+      <div class="quality-item"><span>Transmission delay</span><strong id="delayValue">—</strong></div>
+    </div>
+  </section>
+
+  <section class="section-title sky-title"><div><div class="eyebrow">SKY CAMERA & DEVICE STATUS</div><h2>Latest SkyImage record</h2></div><span class="source-tag">Source 2 · SkyImage sheet</span></section>
+  <section class="sky-layout">
+    <article class="panel image-panel">
+      <div class="panel-heading"><div><div class="eyebrow">CAPTURED SKY</div><h3 id="skyImageName">No image record</h3></div><span class="unit-tag" id="skyCaptureTime">—</span></div>
+      <div class="sky-image-frame"><img id="skyPreview" alt="Latest captured sky image" hidden><div id="imagePlaceholder" class="image-placeholder">Sky image preview will appear here when a publicly accessible Google Drive image is available.</div></div>
+      <div class="image-actions"><a id="openDriveLink" class="button button-secondary" href="#" target="_blank" rel="noopener" hidden>Open original image ↗</a><span id="imageInfo" class="muted small"></span></div>
+    </article>
+    <article class="panel">
+      <div class="panel-heading"><div><div class="eyebrow">CAMERA ORIENTATION</div><h3>Phone position</h3></div><span class="unit-tag">degrees</span></div>
+      <div class="orientation-grid">
+        <div class="orientation-item"><span>Azimuth</span><strong id="azimuth">—°</strong></div>
+        <div class="orientation-item"><span>Roll</span><strong id="roll">—°</strong></div>
+        <div class="orientation-item"><span>Pitch</span><strong id="pitch">—°</strong></div>
+        <div class="orientation-item"><span>Yaw</span><strong id="yaw">—°</strong></div>
+      </div>
+      <div class="device-grid">
+        <div><span>Battery level</span><strong id="battery">—%</strong></div>
+        <div><span>Phone temperature</span><strong id="phoneTemp">— °C</strong></div>
+      </div>
+      <div class="metadata"><div class="eyebrow">IMAGE METADATA</div><p id="skyInfo">—</p></div>
+    </article>
+  </section>
+  <section class="grid-two">
+    <article class="panel chart-panel"><div class="panel-heading"><div><div class="eyebrow">PHONE ORIENTATION</div><h3>Azimuth, roll, pitch & yaw</h3></div><span class="unit-tag">degrees</span></div><div class="chart-wrap"><canvas id="orientationChart"></canvas></div></article>
+    <article class="panel chart-panel"><div class="panel-heading"><div><div class="eyebrow">PHONE HEALTH</div><h3>Battery & phone temperature</h3></div><span class="unit-tag">% / °C</span></div><div class="chart-wrap"><canvas id="deviceChart"></canvas></div></article>
+  </section>
+
+  <section class="panel history-panel">
+    <div class="panel-heading history-heading"><div><div class="eyebrow">HISTORICAL DATA</div><h3>Explore records from both sheets</h3><p class="muted small">The same date range is applied to PV and SkyImage records using each device's measurement timestamp.</p></div><button id="exportBtn" class="button button-secondary">↓ Export combined CSV</button></div>
+    <div class="filters">
+      <label>Start date/time<input id="startDate" type="datetime-local"></label><label>End date/time<input id="endDate" type="datetime-local"></label>
+      <label>Maximum records per source<select id="historyLimit"><option value="500">500</option><option value="1000" selected>1,000</option><option value="3000">3,000</option><option value="5000">5,000</option></select></label>
+      <button id="applyFilter" class="button button-primary">Apply filter</button><button id="clearFilter" class="button button-secondary">Clear</button>
+    </div>
+    <div id="historyMessage" class="muted small history-message">Choose a date range and apply the filter.</div>
+    <h4 class="table-title">PV sensor records</h4><div class="table-wrap"><table><thead><tr><th>ESP8266 date/time</th><th>Sheet received</th><th>Temp (°C)</th><th>Humidity (%)</th><th>Lux</th><th>PV (W)</th><th>Min (W)</th><th>Max (W)</th><th>Variance (W²)</th><th>Std. error (W)</th></tr></thead><tbody id="pvHistoryBody"><tr><td colspan="10" class="empty">No historical query yet.</td></tr></tbody></table></div>
+    <h4 class="table-title">SkyImage records</h4><div class="table-wrap"><table><thead><tr><th>Capture date/time</th><th>Image name</th><th>Azimuth</th><th>Roll</th><th>Pitch</th><th>Yaw</th><th>Battery (%)</th><th>Phone temp (°C)</th><th>Image</th></tr></thead><tbody id="skyHistoryBody"><tr><td colspan="9" class="empty">No historical query yet.</td></tr></tbody></table></div>
+  </section>
+  <footer><span>PV & Sky Camera Monitoring Dashboard</span><span>Last API update: <strong id="apiUpdated">—</strong></span></footer>
+</main>
+<div id="toast" class="toast" role="status"></div>
+<script src="script.js"></script>
+</body></html>
