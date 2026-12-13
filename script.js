@@ -3,6 +3,9 @@ const CONFIG = {
   apiUrl: "https://script.google.com/macros/s/AKfycbzjDJwbLH_v9QjV1kg7qYOSd6UjvOjgpGXpfQftJzD50Q7cjBNZENg_UZVEz0rLsCDo/exec",
   refreshMs: 10000,
   liveBufferLimit: 300
+  batteryAlarmThreshold: 20,
+  unchangedChecksBeforeAlarm: 5,
+  skyFreshnessCheckMs: 60000
 };
 const PV = {
   received:"GSHEET DATE+TIME", time:"ESP8266sent DATE+TIME", temp:"Temperature",
