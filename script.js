@@ -1,6 +1,6 @@
 // Combined PV + SkyImage dashboard
 const CONFIG = {
-  apiUrl: "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE",
+  apiUrl: "https://script.google.com/macros/s/AKfycbzjDJwbLH_v9QjV1kg7qYOSd6UjvOjgpGXpfQftJzD50Q7cjBNZENg_UZVEz0rLsCDo/exec",
   refreshMs: 10000,
   liveBufferLimit: 300
 };
